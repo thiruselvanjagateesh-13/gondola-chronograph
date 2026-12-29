@@ -8,6 +8,7 @@
   const startBtn = document.getElementById("start-btn");
   const nextBtn = document.getElementById("next-btn");
   const retryBtn = document.getElementById("retry-btn");
+  const muteBtn = document.getElementById("mute-btn");
   const failRetryBtn = document.getElementById("fail-retry-btn");
   const failReason = document.getElementById("fail-reason");
 
@@ -189,6 +190,31 @@
     else hudWind.textContent = "CROSSWIND!";
   }
 
+  let audioCtx = null;
+  let muted = false;
+
+  function playTone(freq, duration = 0.08, type = "sine") {
+    if (muted) return;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    if (!audioCtx) audioCtx = new Ctx();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + duration);
+  }
+
+  muteBtn.addEventListener("click", () => {
+    muted = !muted;
+    muteBtn.textContent = muted ? "AUDIO: OFF" : "AUDIO: ON";
+  });
+
   const prefersReducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function spawnParticles(x, y, color, count = 12) {
@@ -233,6 +259,7 @@
   function splitSheaveHand(sheave) {
     if (!sheave.unlocked) {
       showFeedback("LOCKED RELAY — SYNC PREVIOUS FIRST", "#fc8181");
+      playTone(180, 0.12, "sawtooth");
       spawnParticles(sheave.x, sheave.y, "#fc8181", 6);
       return;
     }
@@ -248,6 +275,7 @@
     sheave.phaseOffset = wrapPhase(sheave.phaseOffset + 0.125);
     sheave.splitFlash = 1;
     sheave.splitHandAngle = wrapPhase(state.masterTime / BEAT_PERIOD + sheave.phaseOffset) * TAU;
+    playTone(440, 0.06, "triangle");
     spawnParticles(sheave.x, sheave.y, "#f3b552", 10);
 
     // Send a split-hand pulse along the cable to the next sheave
