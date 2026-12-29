@@ -143,6 +143,8 @@
       resetValue: { x: 86, y: 84, state: "idle", unlocked: true },
     };
     state.selectedSheaveId = null;
+    state.feedback = null;
+    heldKeys.clear();
     state.masterTime = 0;
     state.hintDismissed = false;
 
