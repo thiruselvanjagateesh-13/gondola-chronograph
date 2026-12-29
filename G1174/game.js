@@ -106,7 +106,9 @@
       phaseOffset: s.phaseOffset,
       splitFlash: 0,
       splitHandAngle: 0,
+      unlocked: i === 0,
     }));
+    state.hintDismissed = false;
 
     winOverlay.classList.add("hidden");
     updateHud();
@@ -210,8 +212,9 @@
       return;
     }
 
-    // Check sheave click to split lap hand
+    // Check sheave click to split lap hand (only unlocked relays are interactive)
     for (const s of state.sheaves) {
+      if (!s.unlocked) continue;
       if (Math.hypot(mx - s.x, my - s.y) <= s.radius + 10) {
         splitSheaveHand(s);
         return;
@@ -289,6 +292,18 @@
       if (pt.life <= 0) state.particles.splice(i, 1);
     }
 
+    // Unlock next relay once current relay is synced; hide first-relay hint on success
+    for (let i = 0; i < state.sheaves.length; i++) {
+      const s = state.sheaves[i];
+      if (s.unlocked && phaseDistance(s.phaseOffset, 0) < 0.045) {
+        if (i === 0) state.hintDismissed = true;
+        if (i + 1 < state.sheaves.length && !state.sheaves[i + 1].unlocked) {
+          state.sheaves[i + 1].unlocked = true;
+          spawnParticles(state.sheaves[i + 1].x, state.sheaves[i + 1].y, "#68d391", 14);
+        }
+      }
+    }
+
     // Check win condition: all sheaves synced with Master Beat
     const allSynced = state.sheaves.every((s) => phaseDistance(s.phaseOffset, 0) < 0.045);
     if (allSynced) {
@@ -306,37 +321,46 @@
   }
 
   function drawMountains() {
+    // Muted, low-contrast alpine background so interactive foreground objects pop
     const sky = ctx.createLinearGradient(0, 0, 0, H);
-    sky.addColorStop(0, "#0b1523");
-    sky.addColorStop(0.6, "#162a42");
-    sky.addColorStop(1, "#1e364f");
+    sky.addColorStop(0, "#09111c");
+    sky.addColorStop(0.55, "#112033");
+    sky.addColorStop(1, "#182c42");
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, W, H);
 
-    // Distant alpine peaks
-    ctx.fillStyle = "#102033";
+    // Distant snow-capped peaks (low contrast)
+    ctx.fillStyle = "#122336";
     ctx.beginPath();
     ctx.moveTo(0, H);
-    ctx.lineTo(0, 380);
-    ctx.lineTo(160, 220);
-    ctx.lineTo(310, 340);
-    ctx.lineTo(490, 185);
-    ctx.lineTo(670, 330);
-    ctx.lineTo(840, 210);
-    ctx.lineTo(W, 310);
+    ctx.lineTo(0, 370);
+    ctx.lineTo(155, 210);
+    ctx.lineTo(305, 330);
+    ctx.lineTo(485, 175);
+    ctx.lineTo(665, 320);
+    ctx.lineTo(835, 200);
+    ctx.lineTo(W, 300);
     ctx.lineTo(W, H);
     ctx.closePath();
     ctx.fill();
 
+    // Subtle atmospheric mist band
+    const mist = ctx.createLinearGradient(0, 290, 0, 440);
+    mist.addColorStop(0, "rgba(24, 44, 66, 0)");
+    mist.addColorStop(0.5, "rgba(28, 52, 78, 0.35)");
+    mist.addColorStop(1, "rgba(12, 22, 34, 0.7)");
+    ctx.fillStyle = mist;
+    ctx.fillRect(0, 290, W, 160);
+
     // Foreground ridge
-    ctx.fillStyle = "#0b1522";
+    ctx.fillStyle = "#0a131f";
     ctx.beginPath();
     ctx.moveTo(0, H);
-    ctx.lineTo(0, 460);
-    ctx.lineTo(230, 390);
-    ctx.lineTo(460, 450);
-    ctx.lineTo(720, 370);
-    ctx.lineTo(W, 445);
+    ctx.lineTo(0, 455);
+    ctx.lineTo(230, 385);
+    ctx.lineTo(460, 445);
+    ctx.lineTo(720, 365);
+    ctx.lineTo(W, 440);
     ctx.lineTo(W, H);
     ctx.closePath();
     ctx.fill();
@@ -452,18 +476,41 @@
       ctx.lineTo(s.x + 16, H);
       ctx.stroke();
 
-      const synced = phaseDistance(s.phaseOffset, 0) < 0.045;
+      const synced = s.unlocked && phaseDistance(s.phaseOffset, 0) < 0.045;
       const phase = wrapPhase(masterPhase + s.phaseOffset);
       const angle = phase * TAU - Math.PI / 2;
       const masterAngle = masterPhase * TAU - Math.PI / 2;
 
-      // Sheave dial
+      // Highlight first relay with pulsing ring & short hint until synced
+      if (s.id === 0 && !state.hintDismissed && state.running) {
+        const pulse = 0.5 + 0.5 * Math.sin(state.masterTime * 4);
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.radius + 8 + pulse * 6, 0, TAU);
+        ctx.strokeStyle = `rgba(243, 181, 82, ${0.45 + pulse * 0.45})`;
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        ctx.fillStyle = "#f6e05e";
+        ctx.font = "bold 12px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("Click Relay 1 to sync!", s.x, s.y - s.radius - 16);
+      }
+
+      // Sheave dial (inactive relays are dimmed)
+      ctx.save();
+      if (!s.unlocked) ctx.globalAlpha = 0.4;
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.radius, 0, TAU);
-      ctx.fillStyle = synced ? "rgba(34, 84, 61, 0.9)" : "rgba(18, 30, 46, 0.92)";
+      ctx.fillStyle = synced ? "rgba(34, 84, 61, 0.94)" : "rgba(18, 30, 46, 0.95)";
       ctx.fill();
       ctx.lineWidth = 3;
-      ctx.strokeStyle = synced ? "#68d391" : s.splitFlash > 0 ? "#f6e05e" : "#718096";
+      ctx.strokeStyle = !s.unlocked
+        ? "#4a5568"
+        : synced
+        ? "#68d391"
+        : s.splitFlash > 0
+        ? "#f6e05e"
+        : "#cbd5e0";
       ctx.stroke();
 
       // Ghost master beat hand
@@ -482,11 +529,12 @@
       ctx.lineWidth = 3.5;
       ctx.stroke();
 
-      // Center hub
+      // Center hub / relay point
       ctx.beginPath();
       ctx.arc(s.x, s.y, 5, 0, TAU);
-      ctx.fillStyle = "#e2e8f0";
+      ctx.fillStyle = s.unlocked ? "#ffffff" : "#718096";
       ctx.fill();
+      ctx.restore();
     }
   }
 
