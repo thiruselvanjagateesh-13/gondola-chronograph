@@ -226,6 +226,21 @@
     };
   }
 
+  const heldKeys = new Set();
+
+  function dampenGondola() {
+    const gPos = getGondolaScreenPos();
+    state.cableSwayVel *= 0.2;
+    state.cableSway *= 0.25;
+    spawnParticles(gPos.x, gPos.y, "#68d391", 12);
+    registerAction();
+  }
+
+  function retryLevel() {
+    if (!state.running) return;
+    loadLevel(state.levelIndex);
+  }
+
   canvas.addEventListener("pointerdown", (e) => {
     if (!state.running || state.won) return;
     const { x: mx, y: my } = getCanvasCoords(e);
@@ -233,10 +248,7 @@
     // Check gondola click to dampen crosswind sway
     const gPos = getGondolaScreenPos();
     if (Math.hypot(mx - gPos.x, my - gPos.y) <= 34) {
-      state.cableSwayVel *= 0.2;
-      state.cableSway *= 0.25;
-      spawnParticles(gPos.x, gPos.y, "#68d391", 12);
-      registerAction();
+      dampenGondola();
       return;
     }
 
@@ -250,6 +262,35 @@
     }
   });
 
+  window.addEventListener("keydown", (e) => {
+    if (!state.running || state.won) return;
+    if (heldKeys.has(e.code)) return;
+    heldKeys.add(e.code);
+
+    if (e.key >= "1" && e.key <= "5") {
+      const idx = Number(e.key) - 1;
+      const target = state.sheaves[idx];
+      if (target && target.unlocked) splitSheaveHand(target);
+    } else if (e.code === "Space" || e.code === "Enter") {
+      e.preventDefault();
+      const idx = state.selectedSheaveId !== null ? state.selectedSheaveId : 0;
+      const target = state.sheaves[idx];
+      if (target && target.unlocked) splitSheaveHand(target);
+    } else if (e.key === "g" || e.key === "G") {
+      dampenGondola();
+    } else if (e.key === "r" || e.key === "R") {
+      retryLevel();
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    heldKeys.delete(e.code);
+  });
+
+  window.addEventListener("blur", () => {
+    heldKeys.clear();
+  });
+
   startBtn.addEventListener("click", () => {
     startOverlay.classList.add("hidden");
     state.running = true;
@@ -260,10 +301,7 @@
     loadLevel(state.levelIndex + 1);
   });
 
-  retryBtn.addEventListener("click", () => {
-    if (!state.running) return;
-    loadLevel(state.levelIndex);
-  });
+  retryBtn.addEventListener("click", retryLevel);
 
   function update(dt) {
     if (!state.running || state.won) return;
