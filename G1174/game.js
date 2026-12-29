@@ -101,6 +101,7 @@
     particles: [],
     syncHoldTimer: 0,
     feedback: null,
+    hazard: null,
   };
 
   function wrapPhase(p) {
@@ -164,6 +165,7 @@
     state.feedback = null;
     heldKeys.clear();
     state.masterTime = 0;
+    state.hazard = idx >= 1 ? { phase: "recovery", timer: 2.5 } : null;
     state.hintDismissed = false;
 
     winOverlay.classList.add("hidden");
@@ -365,11 +367,30 @@
     state.windPhase += dt * rules.windFrequency;
     state.windForce = Math.sin(state.windPhase) * lvl.windStrength;
 
+    // Level 2+ visible hazard cycle: warning -> active -> recovery
+    let hazardWindBoost = 0;
+    if (state.hazard) {
+      state.hazard.timer -= dt;
+      if (state.hazard.phase === "recovery" && state.hazard.timer <= 0) {
+        state.hazard.phase = "warning";
+        state.hazard.timer = 1.8;
+      } else if (state.hazard.phase === "warning" && state.hazard.timer <= 0) {
+        state.hazard.phase = "active";
+        state.hazard.timer = 2.0;
+      } else if (state.hazard.phase === "active") {
+        hazardWindBoost = 14;
+        if (state.hazard.timer <= 0) {
+          state.hazard.phase = "recovery";
+          state.hazard.timer = 3.0;
+        }
+      }
+    }
+
     const grav = GRAVITY_VECTORS[state.gravityIndex];
     // Cable sway spring-damper driven by crosswind only (gravity rotation does not cause sway)
     const springK = 14;
     const damping = 2.4;
-    const windAccel = state.windForce * 18;
+    const windAccel = state.windForce * 18 + hazardWindBoost;
     state.cableSwayVel += (windAccel - springK * state.cableSway - damping * state.cableSwayVel) * dt;
     state.cableSway += state.cableSwayVel * dt;
 
@@ -729,8 +750,30 @@
     ctx.restore();
   }
 
+  function drawHazard() {
+    if (!state.hazard || state.hazard.phase === "recovery") return;
+    ctx.save();
+    if (state.hazard.phase === "warning") {
+      ctx.fillStyle = "rgba(246, 224, 94, 0.14)";
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "#f6e05e";
+      ctx.font = "bold 13px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`HAZARD WARNING: CROSSWIND SURGE (${state.hazard.timer.toFixed(1)}s)`, W / 2, 68);
+    } else if (state.hazard.phase === "active") {
+      ctx.fillStyle = "rgba(245, 101, 101, 0.18)";
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "#fc8181";
+      ctx.font = "bold 13px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("ACTIVE HAZARD: CROSSWIND SURGE — STABILIZE GONDOLA!", W / 2, 68);
+    }
+    ctx.restore();
+  }
+
   function render() {
     drawMountains();
+    drawHazard();
     drawTramwayCables();
     drawSheaves();
     drawGondola();
