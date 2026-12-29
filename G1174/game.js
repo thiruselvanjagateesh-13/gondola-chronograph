@@ -100,14 +100,36 @@
 
     state.sheaves = lvl.sheaves.map((s, i) => ({
       id: i,
+      type: "sheave",
       x: s.x,
       y: s.y,
+      shape: "circle",
       radius: 38,
       phaseOffset: s.phaseOffset,
+      state: "idle", // "idle" | "selected" | "completed"
+      unlocked: i === 0,
       splitFlash: 0,
       splitHandAngle: 0,
-      unlocked: i === 0,
+      resetValue: {
+        x: s.x,
+        y: s.y,
+        phaseOffset: s.phaseOffset,
+        state: "idle",
+        unlocked: i === 0,
+      },
     }));
+    state.masterBeat = {
+      type: "masterBeat",
+      x: 86,
+      y: 84,
+      shape: "circle",
+      radius: 40,
+      state: "idle",
+      unlocked: true,
+      resetValue: { x: 86, y: 84, state: "idle", unlocked: true },
+    };
+    state.selectedSheaveId = null;
+    state.masterTime = 0;
     state.hintDismissed = false;
 
     winOverlay.classList.add("hidden");
@@ -153,6 +175,12 @@
   }
 
   function splitSheaveHand(sheave) {
+    if (!sheave.unlocked || sheave.state === "completed") return;
+    for (const s of state.sheaves) {
+      if (s.state === "selected") s.state = "idle";
+    }
+    sheave.state = "selected";
+    state.selectedSheaveId = sheave.id;
     sheave.phaseOffset = wrapPhase(sheave.phaseOffset + 0.125);
     sheave.splitFlash = 1;
     sheave.splitHandAngle = wrapPhase(state.masterTime / BEAT_PERIOD + sheave.phaseOffset) * TAU;
@@ -248,10 +276,10 @@
     state.windForce = Math.sin(state.windPhase) * lvl.windStrength;
 
     const grav = GRAVITY_VECTORS[state.gravityIndex];
-    // Cable sway spring-damper driven by crosswind + gravity
+    // Cable sway spring-damper driven by crosswind only (gravity rotation does not cause sway)
     const springK = 14;
     const damping = 2.4;
-    const windAccel = state.windForce * 18 + grav.x * 6;
+    const windAccel = state.windForce * 18;
     state.cableSwayVel += (windAccel - springK * state.cableSway - damping * state.cableSwayVel) * dt;
     state.cableSway += state.cableSwayVel * dt;
 
@@ -292,10 +320,11 @@
       if (pt.life <= 0) state.particles.splice(i, 1);
     }
 
-    // Unlock next relay once current relay is synced; hide first-relay hint on success
+    // Unlock next relay once current relay is synced; update states & hide first-relay hint on success
     for (let i = 0; i < state.sheaves.length; i++) {
       const s = state.sheaves[i];
       if (s.unlocked && phaseDistance(s.phaseOffset, 0) < 0.045) {
+        s.state = "completed";
         if (i === 0) state.hintDismissed = true;
         if (i + 1 < state.sheaves.length && !state.sheaves[i + 1].unlocked) {
           state.sheaves[i + 1].unlocked = true;
@@ -476,7 +505,8 @@
       ctx.lineTo(s.x + 16, H);
       ctx.stroke();
 
-      const synced = s.unlocked && phaseDistance(s.phaseOffset, 0) < 0.045;
+      const synced = s.state === "completed" || (s.unlocked && phaseDistance(s.phaseOffset, 0) < 0.045);
+      const isSelected = s.state === "selected";
       const phase = wrapPhase(masterPhase + s.phaseOffset);
       const angle = phase * TAU - Math.PI / 2;
       const masterAngle = masterPhase * TAU - Math.PI / 2;
@@ -508,6 +538,8 @@
         ? "#4a5568"
         : synced
         ? "#68d391"
+        : isSelected
+        ? "#63b3ed"
         : s.splitFlash > 0
         ? "#f6e05e"
         : "#cbd5e0";
