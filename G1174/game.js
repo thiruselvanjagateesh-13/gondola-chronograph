@@ -4,9 +4,12 @@
 
   const startOverlay = document.getElementById("start-overlay");
   const winOverlay = document.getElementById("win-overlay");
+  const failOverlay = document.getElementById("fail-overlay");
   const startBtn = document.getElementById("start-btn");
   const nextBtn = document.getElementById("next-btn");
   const retryBtn = document.getElementById("retry-btn");
+  const failRetryBtn = document.getElementById("fail-retry-btn");
+  const failReason = document.getElementById("fail-reason");
 
   const hudLevel = document.getElementById("hud-level");
   const hudSync = document.getElementById("hud-sync");
@@ -61,6 +64,8 @@
   let state = {
     running: false,
     won: false,
+    failed: false,
+    swayDangerTimer: 0,
     levelIndex: 0,
     masterTime: 0,
     elapsedTime: 0,
@@ -93,6 +98,8 @@
     const lvl = LEVELS[idx % LEVELS.length];
     state.levelIndex = idx;
     state.won = false;
+    state.failed = false;
+    state.swayDangerTimer = 0;
     state.elapsedTime = 0;
     state.score = 0;
     state.actionsCount = 0;
@@ -140,6 +147,7 @@
     state.hintDismissed = false;
 
     winOverlay.classList.add("hidden");
+    failOverlay.classList.add("hidden");
     updateHud();
   }
 
@@ -323,9 +331,10 @@
   });
 
   retryBtn.addEventListener("click", retryLevel);
+  failRetryBtn.addEventListener("click", retryLevel);
 
   function update(dt) {
-    if (!state.running || state.won) return;
+    if (!state.running || state.won || state.failed) return;
 
     state.masterTime += dt;
     state.elapsedTime += dt;
@@ -347,11 +356,21 @@
     state.gondolaVel += (grav.x * 0.35 - state.gondolaVel * 1.8) * dt;
     state.gondolaPos = Math.min(0.95, Math.max(0.05, state.gondolaPos + state.gondolaVel * dt));
 
-    // Excessive sway nudges relay phases slightly unless stabilized
+    // Excessive sway nudges relay phases slightly unless stabilized; sustained overload fails level
     if (Math.abs(state.cableSway) > 0.85) {
       for (const s of state.sheaves) {
         s.phaseOffset = wrapPhase(s.phaseOffset + state.cableSway * 0.015 * dt);
       }
+      state.swayDangerTimer += dt;
+      if (state.swayDangerTimer >= 4.0) {
+        state.failed = true;
+        failReason.textContent = "Crosswind cable sway exceeded safe limits! Click the gondola or press G to stabilize.";
+        failOverlay.classList.remove("hidden");
+        updateHud();
+        return;
+      }
+    } else {
+      state.swayDangerTimer = Math.max(0, state.swayDangerTimer - dt * 1.5);
     }
 
     // Update split-hand pulses
