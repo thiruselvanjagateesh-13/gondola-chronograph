@@ -57,8 +57,9 @@
       rules: {
         windFrequency: 1.85,
         swayThreshold: 0.65,
-        swayFailTime: 2.5,
+        swayFailTime: 2.8,
         swayDetuneRate: 0.03,
+        maxActions: 24,
       },
     },
     {
@@ -210,6 +211,14 @@
 
   function registerAction() {
     state.actionsCount += 1;
+    const lvl = LEVELS[state.levelIndex % LEVELS.length];
+    if (lvl.rules && lvl.rules.maxActions && state.actionsCount > lvl.rules.maxActions && !state.won) {
+      state.failed = true;
+      failReason.textContent = `Action limit (${lvl.rules.maxActions}) exceeded!`;
+      failOverlay.classList.remove("hidden");
+      updateHud();
+      return;
+    }
     if (state.actionsCount % 5 === 0) {
       state.gravityIndex = (state.gravityIndex + 1) % 4;
       spawnParticles(W / 2, H / 2, "#63b3ed", 18);
