@@ -25,11 +25,11 @@
         <span class="hud-label">CROSSWIND</span>
         <span id="hud-wind" class="hud-value">CALM</span>
       </div>
-      <button id="reset-btn" type="button" title="Reset Level">RESET</button>
+      <button id="retry-btn" type="button" title="Retry Level">RETRY</button>
     </header>
 
     <div id="canvas-wrap">
-      <canvas id="game-canvas" width="960" height="580"></canvas>
+      <canvas id="game-canvas" width="960" height="540"></canvas>
 
       <div id="start-overlay" class="overlay">
         <div class="overlay-card">
@@ -56,6 +56,12 @@
         </div>
       </div>
     </div>
+
+    <footer id="instructions-bar">
+      <span><strong>Click Sheave:</strong> Split lap hand &amp; sync to Master Beat</span>
+      <span><strong>Every 5th Action:</strong> Gravity rotates 90° CW</span>
+      <span><strong>Click Gondola:</strong> Dampen crosswind sway</span>
+    </footer>
   </div>
 
   <script src="game.js"></script>

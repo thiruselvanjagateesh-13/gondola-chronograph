@@ -6,7 +6,7 @@
   const winOverlay = document.getElementById("win-overlay");
   const startBtn = document.getElementById("start-btn");
   const nextBtn = document.getElementById("next-btn");
-  const resetBtn = document.getElementById("reset-btn");
+  const retryBtn = document.getElementById("retry-btn");
 
   const hudLevel = document.getElementById("hud-level");
   const hudSync = document.getElementById("hud-sync");
@@ -186,11 +186,19 @@
     };
   }
 
+  function getCanvasCoords(e) {
+    const rect = canvas.getBoundingClientRect();
+    const clientX = e.touches && e.touches.length > 0 ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches && e.touches.length > 0 ? e.touches[0].clientY : e.clientY;
+    return {
+      x: ((clientX - rect.left) / rect.width) * W,
+      y: ((clientY - rect.top) / rect.height) * H,
+    };
+  }
+
   canvas.addEventListener("pointerdown", (e) => {
     if (!state.running || state.won) return;
-    const rect = canvas.getBoundingClientRect();
-    const mx = ((e.clientX - rect.left) / rect.width) * W;
-    const my = ((e.clientY - rect.top) / rect.height) * H;
+    const { x: mx, y: my } = getCanvasCoords(e);
 
     // Check gondola click to dampen crosswind sway
     const gPos = getGondolaScreenPos();
@@ -221,7 +229,7 @@
     loadLevel(state.levelIndex + 1);
   });
 
-  resetBtn.addEventListener("click", () => {
+  retryBtn.addEventListener("click", () => {
     if (!state.running) return;
     loadLevel(state.levelIndex);
   });

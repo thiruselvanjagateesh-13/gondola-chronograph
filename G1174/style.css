@@ -16,13 +16,14 @@ body {
 }
 
 #game-shell {
-  width: 980px;
-  max-width: 98vw;
+  width: min(960px, 98vw, calc((98vh - 96px) * 16 / 9));
   background: #121c29;
   border: 1px solid #26384d;
   border-radius: 12px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 #hud-bar {
@@ -55,7 +56,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-#reset-btn {
+#retry-btn {
   background: #1d2d40;
   color: #d4e3f5;
   border: 1px solid #354e6b;
@@ -68,15 +69,31 @@ body {
   transition: background 0.15s ease;
 }
 
-#reset-btn:hover {
+#retry-btn:hover {
   background: #2a4059;
 }
 
 #canvas-wrap {
   position: relative;
   width: 100%;
-  aspect-ratio: 960 / 580;
+  aspect-ratio: 960 / 540;
   background: #0c1622;
+}
+
+#instructions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 8px 16px;
+  background: #0e1621;
+  border-top: 1px solid #233346;
+  font-size: 12px;
+  color: #a9bfd6;
+}
+
+#instructions-bar strong {
+  color: #f3b552;
 }
 
 #game-canvas {
