@@ -73,6 +73,7 @@
     pulses: [],
     particles: [],
     syncHoldTimer: 0,
+    feedback: null,
   };
 
   function wrapPhase(p) {
@@ -165,17 +166,30 @@
     }
   }
 
+  function showFeedback(text, color = "#f3b552") {
+    state.feedback = { text, color, life: 1.4, maxLife: 1.4 };
+  }
+
   function registerAction() {
     state.actionsCount += 1;
     if (state.actionsCount % 5 === 0) {
       state.gravityIndex = (state.gravityIndex + 1) % 4;
       spawnParticles(W / 2, H / 2, "#63b3ed", 18);
+      showFeedback(`GRAVITY SHIFTED: ${GRAVITY_VECTORS[state.gravityIndex].label}`, "#63b3ed");
     }
     updateHud();
   }
 
   function splitSheaveHand(sheave) {
-    if (!sheave.unlocked || sheave.state === "completed") return;
+    if (!sheave.unlocked) {
+      showFeedback("LOCKED RELAY — SYNC PREVIOUS FIRST", "#fc8181");
+      spawnParticles(sheave.x, sheave.y, "#fc8181", 6);
+      return;
+    }
+    if (sheave.state === "completed") {
+      showFeedback("RELAY ALREADY SYNCED", "#68d391");
+      return;
+    }
     for (const s of state.sheaves) {
       if (s.state === "selected") s.state = "idle";
     }
@@ -252,9 +266,8 @@
       return;
     }
 
-    // Check sheave click to split lap hand (only unlocked relays are interactive)
+    // Check sheave click to split lap hand (illegal move on locked relay shows failure feedback)
     for (const s of state.sheaves) {
-      if (!s.unlocked) continue;
       if (Math.hypot(mx - s.x, my - s.y) <= s.radius + 10) {
         splitSheaveHand(s);
         return;
@@ -270,12 +283,12 @@
     if (e.key >= "1" && e.key <= "5") {
       const idx = Number(e.key) - 1;
       const target = state.sheaves[idx];
-      if (target && target.unlocked) splitSheaveHand(target);
+      if (target) splitSheaveHand(target);
     } else if (e.code === "Space" || e.code === "Enter") {
       e.preventDefault();
       const idx = state.selectedSheaveId !== null ? state.selectedSheaveId : 0;
       const target = state.sheaves[idx];
-      if (target && target.unlocked) splitSheaveHand(target);
+      if (target) splitSheaveHand(target);
     } else if (e.key === "g" || e.key === "G") {
       dampenGondola();
     } else if (e.key === "r" || e.key === "R") {
@@ -361,14 +374,20 @@
     // Unlock next relay once current relay is synced; update states & hide first-relay hint on success
     for (let i = 0; i < state.sheaves.length; i++) {
       const s = state.sheaves[i];
-      if (s.unlocked && phaseDistance(s.phaseOffset, 0) < 0.045) {
+      if (s.unlocked && s.state !== "completed" && phaseDistance(s.phaseOffset, 0) < 0.045) {
         s.state = "completed";
+        showFeedback(`RELAY ${i + 1} SYNCHRONIZED!`, "#68d391");
         if (i === 0) state.hintDismissed = true;
         if (i + 1 < state.sheaves.length && !state.sheaves[i + 1].unlocked) {
           state.sheaves[i + 1].unlocked = true;
           spawnParticles(state.sheaves[i + 1].x, state.sheaves[i + 1].y, "#68d391", 14);
         }
       }
+    }
+
+    if (state.feedback) {
+      state.feedback.life -= dt;
+      if (state.feedback.life <= 0) state.feedback = null;
     }
 
     // Check win condition: all sheaves synced with Master Beat
@@ -648,6 +667,17 @@
     ctx.globalAlpha = 1;
   }
 
+  function drawFeedback() {
+    if (!state.feedback) return;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, state.feedback.life / 0.4);
+    ctx.font = "bold 14px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = state.feedback.color;
+    ctx.fillText(state.feedback.text, W / 2, 42);
+    ctx.restore();
+  }
+
   function render() {
     drawMountains();
     drawTramwayCables();
@@ -656,6 +686,7 @@
     drawMasterBeatDial();
     drawGravityCompass();
     drawParticles();
+    drawFeedback();
   }
 
   let lastTime = performance.now();
