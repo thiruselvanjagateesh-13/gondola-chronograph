@@ -1,0 +1,546 @@
+(() => {
+  const canvas = document.getElementById("game-canvas");
+  const ctx = canvas.getContext("2d");
+
+  const startOverlay = document.getElementById("start-overlay");
+  const winOverlay = document.getElementById("win-overlay");
+  const startBtn = document.getElementById("start-btn");
+  const nextBtn = document.getElementById("next-btn");
+  const resetBtn = document.getElementById("reset-btn");
+
+  const hudLevel = document.getElementById("hud-level");
+  const hudSync = document.getElementById("hud-sync");
+  const hudGravity = document.getElementById("hud-gravity");
+  const hudWind = document.getElementById("hud-wind");
+  const winStats = document.getElementById("win-stats");
+
+  const W = canvas.width;
+  const H = canvas.height;
+  const TAU = Math.PI * 2;
+  const BEAT_PERIOD = 2.4; // seconds per full revolution
+
+  const GRAVITY_VECTORS = [
+    { x: 0, y: 1, label: "DOWN (0°)" },
+    { x: -1, y: 0, label: "LEFT (90°)" },
+    { x: 0, y: -1, label: "UP (180°)" },
+    { x: 1, y: 0, label: "RIGHT (270°)" },
+  ];
+
+  const LEVELS = [
+    {
+      sheaves: [
+        { x: 220, y: 210, phaseOffset: 0.25 },
+        { x: 480, y: 165, phaseOffset: 0.5 },
+        { x: 740, y: 230, phaseOffset: 0.75 },
+      ],
+      windStrength: 0.55,
+    },
+    {
+      sheaves: [
+        { x: 190, y: 250, phaseOffset: 0.125 },
+        { x: 385, y: 155, phaseOffset: 0.375 },
+        { x: 585, y: 195, phaseOffset: 0.625 },
+        { x: 775, y: 145, phaseOffset: 0.875 },
+      ],
+      windStrength: 0.85,
+    },
+    {
+      sheaves: [
+        { x: 170, y: 185, phaseOffset: 0.25 },
+        { x: 330, y: 270, phaseOffset: 0.5 },
+        { x: 495, y: 155, phaseOffset: 0.125 },
+        { x: 660, y: 255, phaseOffset: 0.75 },
+        { x: 805, y: 175, phaseOffset: 0.375 },
+      ],
+      windStrength: 1.1,
+    },
+  ];
+
+  let state = {
+    running: false,
+    won: false,
+    levelIndex: 0,
+    masterTime: 0,
+    actionsCount: 0,
+    gravityIndex: 0,
+    windPhase: 0,
+    windForce: 0,
+    cableSway: 0,
+    cableSwayVel: 0,
+    gondolaPos: 0.5,
+    gondolaVel: 0,
+    sheaves: [],
+    pulses: [],
+    particles: [],
+    syncHoldTimer: 0,
+  };
+
+  function wrapPhase(p) {
+    return ((p % 1) + 1) % 1;
+  }
+
+  function phaseDistance(a, b) {
+    const d = Math.abs(wrapPhase(a) - wrapPhase(b));
+    return Math.min(d, 1 - d);
+  }
+
+  function loadLevel(idx) {
+    const lvl = LEVELS[idx % LEVELS.length];
+    state.levelIndex = idx;
+    state.won = false;
+    state.actionsCount = 0;
+    state.gravityIndex = 0;
+    state.cableSway = 0;
+    state.cableSwayVel = 0;
+    state.gondolaPos = 0.5;
+    state.gondolaVel = 0;
+    state.pulses = [];
+    state.particles = [];
+    state.syncHoldTimer = 0;
+
+    state.sheaves = lvl.sheaves.map((s, i) => ({
+      id: i,
+      x: s.x,
+      y: s.y,
+      radius: 38,
+      phaseOffset: s.phaseOffset,
+      splitFlash: 0,
+      splitHandAngle: 0,
+    }));
+
+    winOverlay.classList.add("hidden");
+    updateHud();
+  }
+
+  function updateHud() {
+    hudLevel.textContent = String(state.levelIndex + 1);
+    const synced = state.sheaves.filter((s) => phaseDistance(s.phaseOffset, 0) < 0.045).length;
+    hudSync.textContent = `${synced} / ${state.sheaves.length}`;
+    const remaining = 5 - (state.actionsCount % 5);
+    hudGravity.textContent = `${remaining} action${remaining === 1 ? "" : "s"}`;
+
+    const absWind = Math.abs(state.windForce);
+    if (absWind < 0.3) hudWind.textContent = "CALM";
+    else if (absWind < 0.75) hudWind.textContent = "GUSTY";
+    else hudWind.textContent = "CROSSWIND!";
+  }
+
+  function spawnParticles(x, y, color, count = 12) {
+    for (let i = 0; i < count; i++) {
+      const ang = (TAU * i) / count + Math.random() * 0.4;
+      const spd = 40 + Math.random() * 90;
+      state.particles.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        life: 0.55 + Math.random() * 0.25,
+        maxLife: 0.8,
+        color,
+      });
+    }
+  }
+
+  function registerAction() {
+    state.actionsCount += 1;
+    if (state.actionsCount % 5 === 0) {
+      state.gravityIndex = (state.gravityIndex + 1) % 4;
+      spawnParticles(W / 2, H / 2, "#63b3ed", 18);
+    }
+    updateHud();
+  }
+
+  function splitSheaveHand(sheave) {
+    sheave.phaseOffset = wrapPhase(sheave.phaseOffset + 0.125);
+    sheave.splitFlash = 1;
+    sheave.splitHandAngle = wrapPhase(state.masterTime / BEAT_PERIOD + sheave.phaseOffset) * TAU;
+    spawnParticles(sheave.x, sheave.y, "#f3b552", 10);
+
+    // Send a split-hand pulse along the cable to the next sheave
+    const next = state.sheaves[(sheave.id + 1) % state.sheaves.length];
+    if (next && next !== sheave) {
+      state.pulses.push({
+        fromX: sheave.x,
+        fromY: sheave.y,
+        toX: next.x,
+        toY: next.y,
+        t: 0,
+        targetId: next.id,
+      });
+    }
+    registerAction();
+  }
+
+  function getGondolaScreenPos() {
+    if (state.sheaves.length < 2) return { x: W / 2, y: H / 2 };
+    const totalSegs = state.sheaves.length - 1;
+    const scaled = state.gondolaPos * totalSegs;
+    const seg = Math.min(totalSegs - 1, Math.max(0, Math.floor(scaled)));
+    const localT = scaled - seg;
+    const a = state.sheaves[seg];
+    const b = state.sheaves[seg + 1];
+    const swayOffset = Math.sin(localT * Math.PI) * state.cableSway * 26;
+    return {
+      x: a.x + (b.x - a.x) * localT,
+      y: a.y + (b.y - a.y) * localT + 26 + swayOffset,
+    };
+  }
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!state.running || state.won) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = ((e.clientX - rect.left) / rect.width) * W;
+    const my = ((e.clientY - rect.top) / rect.height) * H;
+
+    // Check gondola click to dampen crosswind sway
+    const gPos = getGondolaScreenPos();
+    if (Math.hypot(mx - gPos.x, my - gPos.y) <= 34) {
+      state.cableSwayVel *= 0.2;
+      state.cableSway *= 0.25;
+      spawnParticles(gPos.x, gPos.y, "#68d391", 12);
+      registerAction();
+      return;
+    }
+
+    // Check sheave click to split lap hand
+    for (const s of state.sheaves) {
+      if (Math.hypot(mx - s.x, my - s.y) <= s.radius + 10) {
+        splitSheaveHand(s);
+        return;
+      }
+    }
+  });
+
+  startBtn.addEventListener("click", () => {
+    startOverlay.classList.add("hidden");
+    state.running = true;
+    loadLevel(0);
+  });
+
+  nextBtn.addEventListener("click", () => {
+    loadLevel(state.levelIndex + 1);
+  });
+
+  resetBtn.addEventListener("click", () => {
+    if (!state.running) return;
+    loadLevel(state.levelIndex);
+  });
+
+  function update(dt) {
+    if (!state.running || state.won) return;
+
+    state.masterTime += dt;
+    const lvl = LEVELS[state.levelIndex % LEVELS.length];
+
+    // Crosswind simulation
+    state.windPhase += dt * 1.15;
+    state.windForce = Math.sin(state.windPhase) * lvl.windStrength;
+
+    const grav = GRAVITY_VECTORS[state.gravityIndex];
+    // Cable sway spring-damper driven by crosswind + gravity
+    const springK = 14;
+    const damping = 2.4;
+    const windAccel = state.windForce * 18 + grav.x * 6;
+    state.cableSwayVel += (windAccel - springK * state.cableSway - damping * state.cableSwayVel) * dt;
+    state.cableSway += state.cableSwayVel * dt;
+
+    // Gondola slides along cable under rotated gravity
+    state.gondolaVel += (grav.x * 0.35 - state.gondolaVel * 1.8) * dt;
+    state.gondolaPos = Math.min(0.95, Math.max(0.05, state.gondolaPos + state.gondolaVel * dt));
+
+    // Excessive sway nudges relay phases slightly unless stabilized
+    if (Math.abs(state.cableSway) > 0.85) {
+      for (const s of state.sheaves) {
+        s.phaseOffset = wrapPhase(s.phaseOffset + state.cableSway * 0.015 * dt);
+      }
+    }
+
+    // Update split-hand pulses
+    for (let i = state.pulses.length - 1; i >= 0; i--) {
+      const p = state.pulses[i];
+      p.t += dt * 2.4;
+      if (p.t >= 1) {
+        const target = state.sheaves[p.targetId];
+        if (target) {
+          target.phaseOffset = wrapPhase(target.phaseOffset + 0.0625);
+          target.splitFlash = 0.7;
+        }
+        state.pulses.splice(i, 1);
+      }
+    }
+
+    // Decay flashes & particles
+    for (const s of state.sheaves) {
+      s.splitFlash = Math.max(0, s.splitFlash - dt * 2.5);
+    }
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const pt = state.particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.life -= dt;
+      if (pt.life <= 0) state.particles.splice(i, 1);
+    }
+
+    // Check win condition: all sheaves synced with Master Beat
+    const allSynced = state.sheaves.every((s) => phaseDistance(s.phaseOffset, 0) < 0.045);
+    if (allSynced) {
+      state.syncHoldTimer += dt;
+      if (state.syncHoldTimer >= 0.45) {
+        state.won = true;
+        winStats.textContent = `Completed in ${state.actionsCount} actions • Gravity: ${grav.label}`;
+        winOverlay.classList.remove("hidden");
+      }
+    } else {
+      state.syncHoldTimer = 0;
+    }
+
+    updateHud();
+  }
+
+  function drawMountains() {
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, "#0b1523");
+    sky.addColorStop(0.6, "#162a42");
+    sky.addColorStop(1, "#1e364f");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+
+    // Distant alpine peaks
+    ctx.fillStyle = "#102033";
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    ctx.lineTo(0, 380);
+    ctx.lineTo(160, 220);
+    ctx.lineTo(310, 340);
+    ctx.lineTo(490, 185);
+    ctx.lineTo(670, 330);
+    ctx.lineTo(840, 210);
+    ctx.lineTo(W, 310);
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // Foreground ridge
+    ctx.fillStyle = "#0b1522";
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    ctx.lineTo(0, 460);
+    ctx.lineTo(230, 390);
+    ctx.lineTo(460, 450);
+    ctx.lineTo(720, 370);
+    ctx.lineTo(W, 445);
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawMasterBeatDial() {
+    const cx = 86;
+    const cy = 84;
+    const r = 40;
+    const masterPhase = wrapPhase(state.masterTime / BEAT_PERIOD);
+    const angle = masterPhase * TAU - Math.PI / 2;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r + 6, 0, TAU);
+    ctx.fillStyle = "rgba(14, 24, 36, 0.85)";
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#f3b552";
+    ctx.stroke();
+
+    // Beat pulse ring
+    if (masterPhase < 0.15) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r + 10 + masterPhase * 45, 0, TAU);
+      ctx.strokeStyle = `rgba(243, 181, 82, ${1 - masterPhase / 0.15})`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    // Master hand
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(angle) * (r - 6), cy + Math.sin(angle) * (r - 6));
+    ctx.strokeStyle = "#f3b552";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.fillStyle = "#f3b552";
+    ctx.font = "bold 10px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("MASTER BEAT", cx, cy + r + 22);
+    ctx.restore();
+  }
+
+  function drawGravityCompass() {
+    const cx = W - 82;
+    const cy = 84;
+    const grav = GRAVITY_VECTORS[state.gravityIndex];
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 34, 0, TAU);
+    ctx.fillStyle = "rgba(14, 24, 36, 0.85)";
+    ctx.fill();
+    ctx.strokeStyle = "#63b3ed";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Arrow
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + grav.x * 22, cy + grav.y * 22);
+    ctx.strokeStyle = "#63b3ed";
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+
+    ctx.fillStyle = "#90cdf4";
+    ctx.font = "bold 10px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("GRAVITY", cx, cy + 50);
+    ctx.restore();
+  }
+
+  function drawTramwayCables() {
+    if (state.sheaves.length < 2) return;
+    ctx.save();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#6e88a6";
+    for (let i = 0; i < state.sheaves.length - 1; i++) {
+      const a = state.sheaves[i];
+      const b = state.sheaves[i + 1];
+      const midX = (a.x + b.x) / 2;
+      const midY = (a.y + b.y) / 2 + 24 + state.cableSway * 26;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.quadraticCurveTo(midX, midY, b.x, b.y);
+      ctx.stroke();
+    }
+
+    // Draw pulses
+    for (const p of state.pulses) {
+      const px = p.fromX + (p.toX - p.fromX) * p.t;
+      const py = p.fromY + (p.toY - p.fromY) * p.t;
+      ctx.beginPath();
+      ctx.arc(px, py, 6, 0, TAU);
+      ctx.fillStyle = "#f6e05e";
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawSheaves() {
+    const masterPhase = wrapPhase(state.masterTime / BEAT_PERIOD);
+
+    for (const s of state.sheaves) {
+      // Support tower
+      ctx.strokeStyle = "#2b425c";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(s.x - 16, H);
+      ctx.lineTo(s.x, s.y);
+      ctx.lineTo(s.x + 16, H);
+      ctx.stroke();
+
+      const synced = phaseDistance(s.phaseOffset, 0) < 0.045;
+      const phase = wrapPhase(masterPhase + s.phaseOffset);
+      const angle = phase * TAU - Math.PI / 2;
+      const masterAngle = masterPhase * TAU - Math.PI / 2;
+
+      // Sheave dial
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.radius, 0, TAU);
+      ctx.fillStyle = synced ? "rgba(34, 84, 61, 0.9)" : "rgba(18, 30, 46, 0.92)";
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = synced ? "#68d391" : s.splitFlash > 0 ? "#f6e05e" : "#718096";
+      ctx.stroke();
+
+      // Ghost master beat hand
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(s.x + Math.cos(masterAngle) * (s.radius - 8), s.y + Math.sin(masterAngle) * (s.radius - 8));
+      ctx.strokeStyle = "rgba(243, 181, 82, 0.35)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Active lap hand
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(s.x + Math.cos(angle) * (s.radius - 6), s.y + Math.sin(angle) * (s.radius - 6));
+      ctx.strokeStyle = synced ? "#9ae6b4" : "#f3b552";
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+
+      // Center hub
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 5, 0, TAU);
+      ctx.fillStyle = "#e2e8f0";
+      ctx.fill();
+    }
+  }
+
+  function drawGondola() {
+    const g = getGondolaScreenPos();
+    ctx.save();
+    ctx.translate(g.x, g.y);
+    ctx.rotate(state.cableSway * 0.18);
+
+    // Hanger
+    ctx.strokeStyle = "#a0aec0";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -24);
+    ctx.lineTo(0, -8);
+    ctx.stroke();
+
+    // Cabin
+    ctx.fillStyle = "#e53e3e";
+    ctx.strokeStyle = "#feb2b2";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-18, -8, 36, 24, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Window
+    ctx.fillStyle = "#bee3f8";
+    ctx.fillRect(-11, -3, 22, 10);
+    ctx.restore();
+  }
+
+  function drawParticles() {
+    for (const pt of state.particles) {
+      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 3, 0, TAU);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function render() {
+    drawMountains();
+    drawTramwayCables();
+    drawSheaves();
+    drawGondola();
+    drawMasterBeatDial();
+    drawGravityCompass();
+    drawParticles();
+  }
+
+  let lastTime = performance.now();
+  function gameLoop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    update(dt);
+    render();
+    requestAnimationFrame(gameLoop);
+  }
+
+  loadLevel(0);
+  requestAnimationFrame(gameLoop);
+})();
