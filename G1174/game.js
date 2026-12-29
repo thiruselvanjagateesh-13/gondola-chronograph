@@ -189,7 +189,10 @@
     else hudWind.textContent = "CROSSWIND!";
   }
 
+  const prefersReducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
   function spawnParticles(x, y, color, count = 12) {
+    if (prefersReducedMotion) return;
     for (let i = 0; i < count; i++) {
       const ang = (TAU * i) / count + Math.random() * 0.4;
       const spd = 40 + Math.random() * 90;
