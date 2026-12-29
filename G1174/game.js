@@ -39,6 +39,12 @@
         { x: 740, y: 230, phaseOffset: 0.75 },
       ],
       windStrength: 0.55,
+      rules: {
+        windFrequency: 1.15,
+        swayThreshold: 0.85,
+        swayFailTime: 4.0,
+        swayDetuneRate: 0.015,
+      },
     },
     {
       sheaves: [
@@ -47,7 +53,13 @@
         { x: 585, y: 195, phaseOffset: 0.625 },
         { x: 775, y: 145, phaseOffset: 0.875 },
       ],
-      windStrength: 0.85,
+      windStrength: 0.95,
+      rules: {
+        windFrequency: 1.85,
+        swayThreshold: 0.65,
+        swayFailTime: 2.5,
+        swayDetuneRate: 0.03,
+      },
     },
     {
       sheaves: [
@@ -58,6 +70,12 @@
         { x: 805, y: 175, phaseOffset: 0.375 },
       ],
       windStrength: 1.1,
+      rules: {
+        windFrequency: 2.0,
+        swayThreshold: 0.6,
+        swayFailTime: 2.2,
+        swayDetuneRate: 0.035,
+      },
     },
   ];
 
@@ -342,8 +360,9 @@
     state.elapsedTime += dt;
     const lvl = LEVELS[state.levelIndex % LEVELS.length];
 
-    // Crosswind simulation
-    state.windPhase += dt * 1.15;
+    // Crosswind simulation using level-specific rules
+    const rules = lvl.rules;
+    state.windPhase += dt * rules.windFrequency;
     state.windForce = Math.sin(state.windPhase) * lvl.windStrength;
 
     const grav = GRAVITY_VECTORS[state.gravityIndex];
@@ -359,12 +378,12 @@
     state.gondolaPos = Math.min(0.95, Math.max(0.05, state.gondolaPos + state.gondolaVel * dt));
 
     // Excessive sway nudges relay phases slightly unless stabilized; sustained overload fails level
-    if (Math.abs(state.cableSway) > 0.85) {
+    if (Math.abs(state.cableSway) > rules.swayThreshold) {
       for (const s of state.sheaves) {
-        s.phaseOffset = wrapPhase(s.phaseOffset + state.cableSway * 0.015 * dt);
+        s.phaseOffset = wrapPhase(s.phaseOffset + state.cableSway * rules.swayDetuneRate * dt);
       }
       state.swayDangerTimer += dt;
-      if (state.swayDangerTimer >= 4.0) {
+      if (state.swayDangerTimer >= rules.swayFailTime) {
         state.failed = true;
         failReason.textContent = "Crosswind cable sway exceeded safe limits! Click the gondola or press G to stabilize.";
         failOverlay.classList.remove("hidden");
