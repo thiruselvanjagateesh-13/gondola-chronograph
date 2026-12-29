@@ -10,6 +10,8 @@
 
   const hudLevel = document.getElementById("hud-level");
   const hudSync = document.getElementById("hud-sync");
+  const hudScore = document.getElementById("hud-score");
+  const hudTime = document.getElementById("hud-time");
   const hudGravity = document.getElementById("hud-gravity");
   const hudWind = document.getElementById("hud-wind");
   const winStats = document.getElementById("win-stats");
@@ -61,6 +63,8 @@
     won: false,
     levelIndex: 0,
     masterTime: 0,
+    elapsedTime: 0,
+    score: 0,
     actionsCount: 0,
     gravityIndex: 0,
     windPhase: 0,
@@ -89,6 +93,8 @@
     const lvl = LEVELS[idx % LEVELS.length];
     state.levelIndex = idx;
     state.won = false;
+    state.elapsedTime = 0;
+    state.score = 0;
     state.actionsCount = 0;
     state.gravityIndex = 0;
     state.cableSway = 0;
@@ -139,8 +145,10 @@
 
   function updateHud() {
     hudLevel.textContent = String(state.levelIndex + 1);
-    const synced = state.sheaves.filter((s) => phaseDistance(s.phaseOffset, 0) < 0.045).length;
+    const synced = state.sheaves.filter((s) => s.state === "completed" || (s.unlocked && phaseDistance(s.phaseOffset, 0) < 0.045)).length;
     hudSync.textContent = `${synced} / ${state.sheaves.length}`;
+    hudScore.textContent = String(state.score);
+    hudTime.textContent = `${state.elapsedTime.toFixed(1)}s`;
     const remaining = 5 - (state.actionsCount % 5);
     hudGravity.textContent = `${remaining} action${remaining === 1 ? "" : "s"}`;
 
@@ -320,6 +328,7 @@
     if (!state.running || state.won) return;
 
     state.masterTime += dt;
+    state.elapsedTime += dt;
     const lvl = LEVELS[state.levelIndex % LEVELS.length];
 
     // Crosswind simulation
@@ -376,6 +385,7 @@
       const s = state.sheaves[i];
       if (s.unlocked && s.state !== "completed" && phaseDistance(s.phaseOffset, 0) < 0.045) {
         s.state = "completed";
+        state.score += 100;
         showFeedback(`RELAY ${i + 1} SYNCHRONIZED!`, "#68d391");
         if (i === 0) state.hintDismissed = true;
         if (i + 1 < state.sheaves.length && !state.sheaves[i + 1].unlocked) {
@@ -396,8 +406,9 @@
       state.syncHoldTimer += dt;
       if (state.syncHoldTimer >= 0.45) {
         state.won = true;
-        winStats.textContent = `Completed in ${state.actionsCount} actions • Gravity: ${grav.label}`;
+        winStats.textContent = `Score: ${state.score} • Time: ${state.elapsedTime.toFixed(1)}s • ${state.actionsCount} actions`;
         winOverlay.classList.remove("hidden");
+        updateHud();
       }
     } else {
       state.syncHoldTimer = 0;
